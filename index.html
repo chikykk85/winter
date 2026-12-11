@@ -3169,6 +3169,9 @@
       document.getElementById("teacherView").classList.add("hidden");
       document.getElementById("adminView").classList.add("hidden");
 
+      const pwBtn = document.getElementById("btnChangeMyPw");
+      if (pwBtn) pwBtn.classList.remove("hidden");
+
       if (currentUser.role === "student") {
         const stu = studentsMap[currentUser.key];
         const isTest = isTestStudentDoc(stu);
@@ -3176,6 +3179,7 @@
         roleTag.className = "role-tag role-student";
         userLabel.textContent = stu.name ? `${formatStudentId(stu)} ${stu.name}` : formatStudentId(stu);
         refreshBtn.classList.add("hidden");
+        if (pwBtn) pwBtn.classList.toggle("hidden", isTest);
         const testNoticeEl = document.getElementById("studentTestNotice");
         if (testNoticeEl) {
           if (isTest) {
@@ -3195,6 +3199,7 @@
         document.getElementById("teacherView").classList.remove("hidden");
         document.getElementById("teacherPwWarn").classList.toggle("hidden", !currentUser.usingDefaultPw);
         initTeacherView();
+        switchTeacherTab("students");
       } else if (currentUser.role === "grade1_head") {
         roleTag.textContent = "1학년부장";
         roleTag.className = "role-tag role-teacher";
@@ -3203,6 +3208,7 @@
         document.getElementById("adminView").classList.remove("hidden");
         document.getElementById("adminPwWarn").classList.toggle("hidden", !currentUser.usingDefaultPw);
         initAdminView();
+        switchAdminTab("stats");
       } else if (currentUser.role === "admin") {
         roleTag.textContent = "2학년부장(관리자)";
         roleTag.className = "role-tag role-admin";
@@ -3211,6 +3217,7 @@
         document.getElementById("adminView").classList.remove("hidden");
         document.getElementById("adminPwWarn").classList.toggle("hidden", !currentUser.usingDefaultPw);
         initAdminView();
+        switchAdminTab("stats");
       }
     }
 
@@ -3656,7 +3663,8 @@
         return;
       }
 
-      visibleDates.forEach((d, idx) => {
+      const allPeriodDates = dateItems.map(x => x.date);
+      visibleDates.forEach(d => {
         const dow = getDayOfWeek(d);
         const isWe = dow === 0 || dow === 6;
         const slots = getSlotsForDate(d);
@@ -3673,7 +3681,9 @@
           ? `<span class="badge-pill b-neutral">주말 자율학습</span>`
           : `<span class="badge-pill b-neutral">평일</span>`;
 
-        const copyBtnHtml = (!readOnly && idx > 0)
+        const posInAll = allPeriodDates.indexOf(d);
+        const hasEarlierSameType = posInAll > 0 && allPeriodDates.slice(0, posInAll).some(prevD => isWeekendDate(prevD) === isWe);
+        const copyBtnHtml = (!readOnly && hasEarlierSameType)
           ? `<button type="button" class="btn btn-outline btn-xs" onclick="copyPreviousDay('${d}')">이전 ${isWe ? "주말" : "평일"} 복사</button>`
           : "";
 
@@ -4885,6 +4895,7 @@
             };
 
             const idxSid = colIdx(["학번"], ["학번"]);
+            const idxGrade = colIdx(["학년"], ["학년"]);
             const idxClass = colIdx(["반", "학급"], []);
             const idxNum = colIdx(["번호", "출석번호"], []);
             const idxName = colIdx(["이름", "성명", "학생명"], ["이름", "성명"]);
@@ -4896,7 +4907,7 @@
             // Detect Group-Period Columns (e.g. "A군(1,2교시)", "B군(3,4교시)", "C군(5,6교시)", "D군(7교시)")
             const groupSlotCols = [];
             headerRow.forEach((h, c) => {
-              if ([idxSid, idxClass, idxNum, idxName, idxDate, idxDow, idxSlot, idxCourse].includes(c)) return;
+              if ([idxSid, idxGrade, idxClass, idxNum, idxName, idxDate, idxDow, idxSlot, idxCourse].includes(c)) return;
               if (!h) return;
               // Skip numeric summary columns like "순번", "강좌수", "유료강좌"
               const nh = norm(h);
@@ -4914,7 +4925,7 @@
 
             if (isGroupDailyFormat) {
               detectedMode = detectedMode || "group";
-              let curSid = idxSid, curClass = idxClass, curNum = idxNum, curName = idxName;
+              let curSid = idxSid, curGrade = idxGrade, curClass = idxClass, curNum = idxNum, curName = idxName;
               let curGroupCols = groupSlotCols;
 
               for (let r = headerIdx + 1; r < rows.length; r++) {
@@ -4930,12 +4941,13 @@
                     return k !== -1 ? k : subHeader.findIndex(h => pt.some(nm => norm(h).includes(nm)));
                   };
                   curSid = subIdx(["학번"], ["학번"]);
+                  curGrade = subIdx(["학년"], ["학년"]);
                   curClass = subIdx(["반", "학급"], []);
                   curNum = subIdx(["번호", "출석번호"], []);
                   curName = subIdx(["이름", "성명", "학생명"], ["이름", "성명"]);
                   const nextCols = [];
                   subHeader.forEach((h, c) => {
-                    if ([curSid, curClass, curNum, curName].includes(c) || !h) return;
+                    if ([curSid, curGrade, curClass, curNum, curName].includes(c) || !h) return;
                     if (/^(순번|강좌수|유료강좌|무료강좌|비고|합계)$/.test(norm(h))) return;
                     const sk = parseSlotKeys(h);
                     if (sk.length === 1) nextCols.push({ col: c, slotKey: sk[0], header: h });
@@ -4950,7 +4962,8 @@
                   curSid >= 0 ? row[curSid] : "",
                   curClass >= 0 ? row[curClass] : "",
                   curNum >= 0 ? row[curNum] : "",
-                  curName >= 0 ? row[curName] : ""
+                  curName >= 0 ? row[curName] : "",
+                  curGrade >= 0 ? row[curGrade] : ""
                 );
                 if (match.skippedByScope) continue;
                 if (!match.student) {
@@ -4970,10 +4983,11 @@
                   }
                   groupStudentSummary.get(match.student.key).slots[gc.slotKey] = courseName;
 
-                  // 2기간 월·화·수·목·금 평일 매일 자동 배정 (주말 제외)
+                  // 두 번째 기간 월·화·수·목·금 평일 매일 자동 배정 (주말 제외)
                   p2Weekdays.forEach(d => {
                     entries.push({
                       studentKey: match.student.key,
+                      grade: match.student.grade,
                       classNo: match.student.classNo,
                       number: match.student.number,
                       name: match.student.name,
@@ -4994,7 +5008,8 @@
                   idxSid >= 0 ? row[idxSid] : "",
                   idxClass >= 0 ? row[idxClass] : "",
                   idxNum >= 0 ? row[idxNum] : "",
-                  idxName >= 0 ? row[idxName] : ""
+                  idxName >= 0 ? row[idxName] : "",
+                  idxGrade >= 0 ? row[idxGrade] : ""
                 );
                 if (match.skippedByScope) continue;
                 if (!match.student) {
@@ -5029,6 +5044,7 @@
                   slotKeys.forEach(sk => {
                     entries.push({
                       studentKey: match.student.key,
+                      grade: match.student.grade,
                       classNo: match.student.classNo,
                       number: match.student.number,
                       name: match.student.name,
@@ -5055,7 +5071,7 @@
               const dowOffsetMap = { "월": 0, "화": 1, "수": 2, "목": 3, "금": 4, "토": 5, "일": 6 };
               const maxCols = Math.max(headerRow.length, rowBelow.length, rowAbove.length);
               for (let c = 0; c < maxCols; c++) {
-                if ([idxSid, idxClass, idxNum, idxName].includes(c)) continue;
+                if ([idxSid, idxGrade, idxClass, idxNum, idxName].includes(c)) continue;
                 const aboveCell = String(rowAbove[c] ?? "").trim();
                 if (aboveCell) {
                   const wkDates = parseExcelDateValue(aboveCell.split("~")[0], fallbackYear);
@@ -5093,9 +5109,10 @@
                   idxSid >= 0 ? row[idxSid] : "",
                   idxClass >= 0 ? row[idxClass] : "",
                   idxNum >= 0 ? row[idxNum] : "",
-                  idxName >= 0 ? row[idxName] : ""
+                  idxName >= 0 ? row[idxName] : "",
+                  idxGrade >= 0 ? row[idxGrade] : ""
                 );
-                if (!match.student) continue;
+                if (match.skippedByScope || !match.student) continue;
 
                 colTargets.forEach(ct => {
                   const rawVal = decodeHtmlEntities(String(row[ct.col] ?? "").trim());
@@ -5105,6 +5122,7 @@
                   const course = ["1", "O", "o", "V", "v", "방과후", "방과후수업"].includes(rawVal) ? "방과후수업" : rawVal;
                   entries.push({
                     studentKey: match.student.key,
+                    grade: match.student.grade,
                     classNo: match.student.classNo,
                     number: match.student.number,
                     name: match.student.name,
@@ -5121,7 +5139,7 @@
           const dedupMap = new Map();
           entries.forEach(ent => dedupMap.set(`${ent.studentKey}|${ent.date}|${ent.slotKey}`, ent));
           pendingAfterschoolEntries = [...dedupMap.values()].sort((a, b) =>
-            (a.classNo - b.classNo) || (a.number - b.number) || a.date.localeCompare(b.date)
+            (Number(a.grade || 2) - Number(b.grade || 2)) || (a.classNo - b.classNo) || (a.number - b.number) || a.date.localeCompare(b.date)
           );
 
           const warnBox = document.getElementById("asWarnBox");
@@ -5139,7 +5157,7 @@
 
           if (detectedMode === "group" && groupStudentSummary.size > 0) {
             const summaryList = [...groupStudentSummary.values()].sort((a, b) =>
-              (a.student.classNo - b.student.classNo) || (a.student.number - b.student.number)
+              (Number(a.student.grade || 2) - Number(b.student.grade || 2)) || (a.student.classNo - b.student.classNo) || (a.student.number - b.student.number)
             );
             const cnt = { p12: 0, p34: 0, p56: 0, p7: 0 };
             summaryList.forEach(item => {
@@ -5183,12 +5201,12 @@
               (skippedOutOfP2 ? ` (두 번째 기간 외 날짜 제외 ${skippedOutOfP2}건)` : "");
 
             thead.innerHTML = `<tr>
-              <th>반</th><th>번호</th><th>이름</th><th>날짜</th><th>교시</th><th>과목/표시</th>
+              <th>학년·반</th><th>번호</th><th>이름</th><th>날짜</th><th>교시</th><th>과목/표시</th>
             </tr>`;
             const slotLabelMap = Object.fromEntries(WEEKDAY_SLOTS.map(s => [s.key, `${s.label} (${s.time})`]));
             tbody.innerHTML = pendingAfterschoolEntries.slice(0, 200).map(ent => `
               <tr>
-                <td>${ent.classNo}반</td>
+                <td>${ent.grade ? ent.grade + "학년 " : ""}${ent.classNo}반</td>
                 <td>${ent.number}번</td>
                 <td><strong>${escapeHtml(ent.name)}</strong></td>
                 <td>${formatKoreanDate(ent.date)}</td>
@@ -5225,7 +5243,10 @@
       const working = deepClone(studentsMap);
 
       if (mode === "replace") {
+        // 업로드 파일에 포함된 학년만 초기화하여 다른 학년 방과후 배정이 실수로 지워지지 않도록 보호
+        const targetGrades = new Set(pendingAfterschoolEntries.map(e => Number(working[e.studentKey]?.grade || e.grade || 2)));
         Object.values(working).forEach(stu => {
+          if (!targetGrades.has(Number(stu.grade || 2))) return;
           const prevAs = stu.afterschoolAssigned || {};
           if (Object.keys(prevAs).length) {
             Object.entries(prevAs).forEach(([d, sls]) => {
@@ -5309,17 +5330,30 @@
 
       if (type === "group") {
         ws.addRow(["순번", "학번", "이름", "강좌수", "유료강좌", "A군(1,2교시)", "B군(3,4교시)", "C군(5,6교시)"]);
-        ws.addRow([1, `${grade}0112`, "박지혜", 2, 0, "통합과학 되돌아보기", "신박한 통사-심화반", ""]);
-        ws.addRow([2, `${grade}0113`, "박지후", 1, 0, "", "신박한 통사-심화반", ""]);
-        ws.addRow([3, `${grade}0124`, "전재희", 3, 0, "신박한 통사-기본반", "행성우주과학 개념 정리", "확률과 통계 미리보기"]);
+        if (grade === 1) {
+          ws.addRow([1, "10101", "강정미", 2, 0, "통합과학 되돌아보기", "신박한 통사-심화반", ""]);
+          ws.addRow([2, "10102", "고예은", 1, 0, "", "신박한 통사-심화반", ""]);
+          ws.addRow([3, "10103", "김가람", 3, 0, "신박한 통사-기본반", "행성우주과학 개념 정리", "확률과 통계 미리보기"]);
+        } else {
+          ws.addRow([1, "20112", "박지혜", 2, 0, "통합과학 되돌아보기", "신박한 통사-심화반", ""]);
+          ws.addRow([2, "20113", "박지후", 1, 0, "", "신박한 통사-심화반", ""]);
+          ws.addRow([3, "20124", "전재희", 3, 0, "신박한 통사-기본반", "행성우주과학 개념 정리", "확률과 통계 미리보기"]);
+        }
         ws.getRow(1).font = { bold: true };
         [8, 10, 10, 9, 10, 22, 24, 22].forEach((w, i) => ws.getColumn(i + 1).width = w);
       } else {
         ws.addRow(["학번", "반", "번호", "이름", "날짜", "요일", "교시", "과목명"]);
-        ws.addRow([`${grade}0101`, 1, 1, "권예소", sampleDate1, "", "1,2교시", "미적분 특강"]);
-        ws.addRow([`${grade}0101`, 1, 1, "권예소", sampleDate2, "", "3,4교시", "영어 독해"]);
-        ws.addRow([`${grade}0102`, 1, 2, "김규희", "", "월,수", "3,4교시", "국어 문학"]);
-        ws.addRow([`${grade}0202`, 2, 2, "김진서", "", "화,목", "5,6교시", "화학 심화"]);
+        if (grade === 1) {
+          ws.addRow(["10101", 1, 1, "강정미", sampleDate1, "", "1,2교시", "미적분 특강"]);
+          ws.addRow(["10101", 1, 1, "강정미", sampleDate2, "", "3,4교시", "영어 독해"]);
+          ws.addRow(["10102", 1, 2, "고예은", "", "월,수", "3,4교시", "국어 문학"]);
+          ws.addRow(["10201", 2, 1, "강서윤", "", "화,목", "5,6교시", "화학 심화"]);
+        } else {
+          ws.addRow(["20101", 1, 1, "권예소", sampleDate1, "", "1,2교시", "미적분 특강"]);
+          ws.addRow(["20101", 1, 1, "권예소", sampleDate2, "", "3,4교시", "영어 독해"]);
+          ws.addRow(["20102", 1, 2, "김규희", "", "월,수", "3,4교시", "국어 문학"]);
+          ws.addRow(["20202", 2, 2, "김진서", "", "화,목", "5,6교시", "화학 심화"]);
+        }
         ws.getRow(1).font = { bold: true };
         ws.columns.forEach(c => c.width = 14);
       }
@@ -5527,9 +5561,10 @@
         });
       }
 
+      const maxNameLen = students.reduce((m, s) => Math.max(m, String(s.name || "").length), 4);
       ws.getColumn(1).width = 6;
       ws.getColumn(2).width = 6;
-      ws.getColumn(3).width = 10;
+      ws.getColumn(3).width = Math.min(26, Math.max(11, maxNameLen + 3));
       for (let c = 4; c < col; c++) ws.getColumn(c).width = detailMode ? 11.5 : 10.5;
       ws.views = [{ state: "frozen", xSplit: 3, ySplit: 3 }];
     }
@@ -5670,9 +5705,10 @@
         });
       }
 
+      const maxNameLen = students.reduce((m, s) => Math.max(m, String(s.name || "").length), 4);
       ws.getColumn(1).width = 6;
       ws.getColumn(2).width = 6;
-      ws.getColumn(3).width = 10;
+      ws.getColumn(3).width = Math.min(26, Math.max(11, maxNameLen + 3));
       ws.getColumn(4).width = 22;
       for (let c = 5; c < col; c++) ws.getColumn(c).width = 8.5;
       ws.views = [{ state: "frozen", xSplit: 4, ySplit: 2 }];
@@ -5739,7 +5775,7 @@
       if (!students.length) return showToast("대상 학생이 없습니다.", "warn");
 
       const wb = new ExcelJS.Workbook();
-      wb.creator = appConfig.schoolTitle || "학업계획 관리";
+      wb.creator = appConfig.schoolTitle || "겨울방학 학업 관리 시스템";
       wb.created = new Date();
 
       addPlanSheetToWorkbook(wb, "자습·방과후 현황", students, dateItems, false);
@@ -5867,6 +5903,7 @@
     }
 
     async function saveAdminSettings() {
+      if (currentUser?.role !== "admin") return showToast("2학년부장(관리자)만 설정을 변경할 수 있습니다.", "error");
       const p1Start = document.getElementById("setP1Start").value;
       const p1End = document.getElementById("setP1End").value;
       const p2Start = document.getElementById("setP2Start").value;
@@ -6164,6 +6201,7 @@
     }
 
     function exportBackupJson() {
+      if (currentUser?.role !== "admin") return showToast("2학년부장(관리자)만 전체 백업을 실행할 수 있습니다.", "error");
       const now = new Date();
       const stamp = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,"0")}${String(now.getDate()).padStart(2,"0")}_${String(now.getHours()).padStart(2,"0")}${String(now.getMinutes()).padStart(2,"0")}`;
       const stuCount = Object.keys(studentsMap).length;
@@ -6193,6 +6231,7 @@
       const file = event.target.files?.[0];
       event.target.value = "";
       if (!file) return;
+      if (currentUser?.role !== "admin") return showToast("2학년부장(관리자)만 백업 복원을 실행할 수 있습니다.", "error");
       const reader = new FileReader();
       reader.onload = async e => {
         try {
@@ -6224,6 +6263,7 @@
     }
 
     async function exportFullExcelBackup() {
+      if (currentUser?.role !== "admin") return showToast("2학년부장(관리자)만 전체 백업을 실행할 수 있습니다.", "error");
       const allList = sortStudents(Object.values(studentsMap));
       await generateStyledExcelWorkbook(allList, "both", "전체백업");
     }
