@@ -1651,8 +1651,8 @@
             </div>
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               <select id="asApplyMode" class="form-select" style="width:auto; padding:7px 10px; font-size:0.83rem;">
-                <option value="merge">기존 방과후 배정에 추가/갱신</option>
-                <option value="replace">기존 자동 배정 초기화 후 새로 적용</option>
+                <option value="replace" selected>기존 방과후 전체 삭제(학생 입력 포함) 후 이 파일로만 반영</option>
+                <option value="merge">기존 방과후 유지 + 이 파일 내용 추가</option>
               </select>
               <button type="button" class="btn btn-purple" onclick="applyAfterschoolUpload()">✅ 두 번째 기간에 방과후수업 확정 반영</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="cancelAfterschoolPreview()">취소</button>
@@ -4922,11 +4922,15 @@
 
       tbody.innerHTML = filtered.map(s => {
         const st = computeStudentPeriodStats(s, periodId);
+        const emptyCnt = st.totalSlots - st.filledSlots;
+        const gapTag = (periodId === "p2" && s.p2AfterschoolGap && !st.isComplete)
+          ? `<div style="margin-top:3px;"><span class="badge-pill b-yellow" title="방과후 일괄 반영으로 기존 방과후 칸이 비워져 재입력이 필요합니다">방과후 변경·재입력</span></div>`
+          : "";
         const progBadge = st.isComplete
           ? `<span class="badge-pill b-done">완료 (${st.filledSlots}/${st.totalSlots})</span>`
           : st.filledSlots > 0
-            ? `<span class="badge-pill b-partial">${st.pct}% (${st.filledSlots}/${st.totalSlots})</span>`
-            : `<span class="badge-pill b-pending">미입력</span>`;
+            ? `<span class="badge-pill b-partial">${st.pct}% (빈칸 ${emptyCnt})</span>${gapTag}`
+            : `<span class="badge-pill b-pending">미입력</span>${gapTag}`;
         const missBadge = st.lunchMissCount > 0
           ? `<span class="badge-pill b-yellow">${st.lunchMissCount}일 주의</span>`
           : `<span style="color:var(--text-muted);">-</span>`;
@@ -5227,11 +5231,15 @@
 
       tbody.innerHTML = list.map(s => {
         const st = computeStudentPeriodStats(s, periodId);
+        const emptyCnt = st.totalSlots - st.filledSlots;
+        const gapTag = (periodId === "p2" && s.p2AfterschoolGap && !st.isComplete)
+          ? `<div style="margin-top:3px;"><span class="badge-pill b-yellow" title="방과후 일괄 반영으로 기존 방과후 칸이 비워져 재입력이 필요합니다">방과후 변경·재입력</span></div>`
+          : "";
         const progBadge = st.isComplete
           ? `<span class="badge-pill b-done">완료</span>`
           : st.filledSlots > 0
-            ? `<span class="badge-pill b-partial">${st.pct}%</span>`
-            : `<span class="badge-pill b-pending">미입력</span>`;
+            ? `<span class="badge-pill b-partial">${st.pct}% (빈칸 ${emptyCnt})</span>${gapTag}`
+            : `<span class="badge-pill b-pending">미입력</span>${gapTag}`;
         const counselBadge = st.noPlanCount > 0
           ? `<span class="badge-pill b-pending">상담요망 (${st.noPlanCount})</span>`
           : `<span style="color:var(--text-muted);">-</span>`;
@@ -5836,26 +5844,38 @@
       const modifiedKeys = new Set();
       const working = deepClone(studentsMap);
 
+      const clearedSlotsByStudent = new Map(); // key -> Array<[date, slotKey]>
       if (mode === "replace") {
-        // 업로드 파일에 포함된 학년만 초기화하여 다른 학년 방과후 배정이 실수로 지워지지 않도록 보호
+        // 업로드 파일에 포함된 학년의 모든 학생에서 기존 방과후수업(학생 직접 입력 + 기존 엑셀 배정 모두)을 삭제하고 새 파일 기준으로만 반영
         const targetGrades = new Set(pendingAfterschoolEntries.map(e => Number(working[e.studentKey]?.grade || e.grade || 2)));
         Object.values(working).forEach(stu => {
           if (!targetGrades.has(Number(stu.grade || 2))) return;
-          const prevAs = stu.afterschoolAssigned || {};
-          if (Object.keys(prevAs).length) {
-            Object.entries(prevAs).forEach(([d, sls]) => {
-              Object.keys(sls || {}).forEach(sk => {
-                if (stu.plans?.p2?.[d]?.slots?.[sk] === "방과후수업") {
-                  delete stu.plans.p2[d].slots[sk];
-                }
-              });
-              if (stu.plans?.p2?.[d] && !isLunchEligible("p2", d, stu.plans.p2[d].slots)) {
-                stu.plans.p2[d].lunch = false;
+          let stuChanged = false;
+          const clearedList = [];
+          const p2Map = stu.plans?.p2 || {};
+          Object.entries(p2Map).forEach(([d, dayPlan]) => {
+            if (!dayPlan || !dayPlan.slots) return;
+            let dayChanged = false;
+            Object.keys(dayPlan.slots).forEach(sk => {
+              if (dayPlan.slots[sk] === "방과후수업") {
+                delete dayPlan.slots[sk];
+                clearedList.push([d, sk]);
+                dayChanged = true;
               }
             });
+            if (dayChanged) {
+              stuChanged = true;
+              if (!isLunchEligible("p2", d, dayPlan.slots)) {
+                dayPlan.lunch = false;
+              }
+            }
+          });
+          if (clearedList.length) clearedSlotsByStudent.set(stu.key, clearedList);
+          if (stu.afterschoolAssigned && Object.keys(stu.afterschoolAssigned).length) {
             stu.afterschoolAssigned = {};
-            modifiedKeys.add(stu.key);
+            stuChanged = true;
           }
+          if (stuChanged) modifiedKeys.add(stu.key);
         });
       }
 
@@ -5872,6 +5892,15 @@
         if (!stu.afterschoolAssigned[ent.date]) stu.afterschoolAssigned[ent.date] = {};
         stu.afterschoolAssigned[ent.date][ent.slotKey] = ent.course || "방과후수업";
         modifiedKeys.add(stu.key);
+      });
+
+      // 기존 방과후 칸이 삭제된 뒤 새 파일로 다시 채워지지 않아 공백이 생긴 학생 표시 (담임·부장 진행률 열에 안내)
+      clearedSlotsByStudent.forEach((clearedList, key) => {
+        const stu = working[key];
+        if (!stu) return;
+        const hasGap = clearedList.some(([d, sk]) => !stu.plans?.p2?.[d]?.slots?.[sk]);
+        if (hasGap) stu.p2AfterschoolGap = true;
+        else delete stu.p2AfterschoolGap;
       });
 
       try {
