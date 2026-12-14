@@ -556,6 +556,29 @@
       line-height: 1.6;
       font-weight: 600;
     }
+    .g2-p3-strong-badge {
+      background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+      color: #ffffff;
+      border: 2px solid #facc15;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      box-shadow: 0 0 8px 2px rgba(250, 204, 21, 0.9), 0 0 16px 4px rgba(253, 224, 71, 0.55);
+      animation: g2YellowGlow 1.6s ease-in-out infinite;
+    }
+    @keyframes g2YellowGlow {
+      0%, 100% {
+        box-shadow: 0 0 6px 2px rgba(250, 204, 21, 0.85), 0 0 14px 3px rgba(253, 224, 71, 0.45);
+      }
+      50% {
+        box-shadow: 0 0 12px 4px rgba(250, 204, 21, 1), 0 0 22px 7px rgba(254, 240, 138, 0.75);
+      }
+    }
+    .g2-p3-free-badge {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+      font-weight: 700;
+    }
     .g2-p3-modal-box {
       max-width: 480px;
       width: 100%;
@@ -1771,6 +1794,13 @@
                 <option value="false">입력 마감 (조회만 가능)</option>
               </select>
             </div>
+            <div class="form-group">
+              <label class="form-label">평일 교시 입력 모드 (엑셀 출력 연동)</label>
+              <select id="setP1SlotMode" class="form-select">
+                <option value="four">기본 모드 (1,2 / 3,4 / 5,6 / 7교시 · 4칸)</option>
+                <option value="ampm">오전·오후 묶음 모드 (1,2,3,4교시 / 5,6,7교시 · 2칸)</option>
+              </select>
+            </div>
             <div class="form-group" style="margin-bottom:8px;">
               <label style="display:inline-flex; align-items:center; gap:7px; font-size:0.84rem; font-weight:700; cursor:pointer;">
                 <input type="checkbox" id="setP1ExcludeSun" onchange="renderSettingsDateChips('p1')" />
@@ -1851,6 +1881,13 @@
               <select id="setP3Open" class="form-select">
                 <option value="true">입력 가능 (오픈)</option>
                 <option value="false">입력 마감 (조회만 가능)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">평일 교시 입력 모드 (엑셀 출력 연동)</label>
+              <select id="setP3SlotMode" class="form-select">
+                <option value="four">기본 모드 (1,2 / 3,4 / 5,6 / 7교시 · 4칸)</option>
+                <option value="ampm">오전·오후 묶음 모드 (1,2,3,4교시 / 5,6,7교시 · 2칸)</option>
               </select>
             </div>
             <div class="form-group" style="margin-bottom:8px;">
@@ -2177,6 +2214,10 @@
       { key: "p56", label: "5,6교시", time: "13:20~15:10", excelLabel: "5,6교시\n(13:20~15:10)" },
       { key: "p7",  label: "7교시",   time: "15:20~17:30", excelLabel: "7교시\n(15:20~17:30)" }
     ];
+    const WEEKDAY_AMPM_SLOTS = [
+      { key: "p1234", label: "1,2,3,4교시 (오전)", time: "08:30~12:20", excelLabel: "1,2,3,4교시\n(8:30~12:20)" },
+      { key: "p567",  label: "5,6,7교시 (오후)",   time: "13:20~17:30", excelLabel: "5,6,7교시\n(13:20~17:30)" }
+    ];
     const WEEKEND_SLOTS = [
       { key: "am", label: "오전", time: "08:30~12:30", excelLabel: "오전\n(8:30~12:30)" },
       { key: "pm", label: "오후", time: "12:30~17:30", excelLabel: "오후\n(12:30~17:30)" }
@@ -2416,8 +2457,17 @@
       return weeks;
     }
 
-    function getSlotsForDate(ymd) {
-      return isWeekendDate(ymd) ? WEEKEND_SLOTS : WEEKDAY_SLOTS;
+    function getPeriodSlotMode(periodId) {
+      if (periodId !== "p1" && periodId !== "p3") return "four";
+      return appConfig?.periods?.[periodId]?.slotMode === "ampm" ? "ampm" : "four";
+    }
+
+    function getWeekdaySlotsForPeriod(periodId) {
+      return getPeriodSlotMode(periodId) === "ampm" ? WEEKDAY_AMPM_SLOTS : WEEKDAY_SLOTS;
+    }
+
+    function getSlotsForDate(ymd, periodId = null) {
+      return isWeekendDate(ymd) ? WEEKEND_SLOTS : getWeekdaySlotsForPeriod(periodId);
     }
 
     function getOptionsForDate(periodId, ymd) {
@@ -2427,6 +2477,11 @@
 
     function isLunchEligible(periodId, ymd, slotsObj) {
       if (isWeekendDate(ymd)) return false;
+      if (getPeriodSlotMode(periodId) === "ampm") {
+        const vAm = slotsObj?.p1234 || "";
+        const vPm = slotsObj?.p567 || "";
+        return vAm === "학교 자습" && vPm === "학교 자습";
+      }
       const v34 = slotsObj?.p34 || "";
       const v56 = slotsObj?.p56 || "";
       if (periodId === "p1" || periodId === "p3") {
@@ -3827,7 +3882,7 @@
       const lunchMissDates = [];
 
       dates.forEach(d => {
-        const slots = getSlotsForDate(d);
+        const slots = getSlotsForDate(d, periodId);
         const dayPlan = pMap[d] || { slots: {}, lunch: false };
         slots.forEach(s => {
           totalSlots++;
@@ -3867,7 +3922,7 @@
       let cnt = 0;
       dateItems.forEach(it => {
         const slotsObj = student.plans?.[it.periodId]?.[it.date]?.slots || {};
-        getSlotsForDate(it.date).forEach(s => {
+        getSlotsForDate(it.date, it.periodId).forEach(s => {
           if (slotsObj[s.key] === "학습계획X") cnt++;
         });
       });
@@ -4007,7 +4062,8 @@
     function buildBatchHelperInputs(periodId) {
       const wdOpts = periodId === "p2" ? OPTIONS_WITH_AFTER : OPTIONS_NO_AFTER;
       const weOpts = OPTIONS_NO_AFTER;
-      document.getElementById("batchWeekdayInputs").innerHTML = WEEKDAY_SLOTS.map(s => `
+      const wdSlots = getWeekdaySlotsForPeriod(periodId);
+      document.getElementById("batchWeekdayInputs").innerHTML = wdSlots.map(s => `
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label">평일 ${s.label}</label>
           <select class="form-select" id="batch_${s.key}" style="padding:7px 10px; font-size:0.84rem;">
@@ -4031,7 +4087,7 @@
     function applyBatchFill(kind) {
       const stu = studentsMap[currentUser.key];
       const dates = getPeriodDates(studentActivePeriod);
-      const slots = kind === "weekday" ? WEEKDAY_SLOTS : WEEKEND_SLOTS;
+      const slots = kind === "weekday" ? getWeekdaySlotsForPeriod(studentActivePeriod) : WEEKEND_SLOTS;
       const autoLunch = kind === "weekday" && document.getElementById("batchWeekdayLunch").checked;
       let changed = 0;
 
@@ -4076,7 +4132,7 @@
       const src = studentDraftPlans[srcDate];
       if (!src) return;
       const dst = studentDraftPlans[targetDate];
-      getSlotsForDate(targetDate).forEach(s => {
+      getSlotsForDate(targetDate, studentActivePeriod).forEach(s => {
         const isLocked = studentActivePeriod === "p2" && appConfig.lockAfterschool && stu.afterschoolAssigned?.[targetDate]?.[s.key];
         if (!isLocked && src.slots?.[s.key]) dst.slots[s.key] = src.slots[s.key];
       });
@@ -4092,7 +4148,7 @@
       let total = 0, filled = 0, lunchCnt = 0;
       dates.forEach(d => {
         const dp = studentDraftPlans[d] || { slots: {}, lunch: false };
-        getSlotsForDate(d).forEach(s => {
+        getSlotsForDate(d, studentActivePeriod).forEach(s => {
           total++;
           if (dp.slots?.[s.key]) filled++;
         });
@@ -4137,7 +4193,7 @@
       visibleDates.forEach(d => {
         const dow = getDayOfWeek(d);
         const isWe = dow === 0 || dow === 6;
-        const slots = getSlotsForDate(d);
+        const slots = getSlotsForDate(d, studentActivePeriod);
         const options = getOptionsForDate(studentActivePeriod, d);
         const dayPlan = studentDraftPlans[d] || { slots: {}, lunch: false };
 
@@ -4150,6 +4206,18 @@
         const dayTypeBadge = isWe
           ? `<span class="badge-pill b-neutral">주말 자율학습</span>`
           : `<span class="badge-pill b-neutral">평일</span>`;
+
+        let g2P3DateTag = "";
+        if (Number(stu.grade) === 2 && studentActivePeriod === "p3") {
+          const [, mmStr, ddStr] = String(d).split("-");
+          const mm = Number(mmStr);
+          const dd = Number(ddStr);
+          if (mm === 2 && dd >= 15 && dd <= 23 && !isWe) {
+            g2P3DateTag = `<span class="badge-pill g2-p3-strong-badge">등교 강력 권고</span>`;
+          } else if (mm === 2 && dd >= 24 && dd <= 26) {
+            g2P3DateTag = `<span class="badge-pill g2-p3-free-badge">자율등교</span>`;
+          }
+        }
 
         const posInAll = allPeriodDates.indexOf(d);
         const hasEarlierSameType = posInAll > 0 && allPeriodDates.slice(0, posInAll).some(prevD => isWeekendDate(prevD) === isWe);
@@ -4190,12 +4258,15 @@
           const elig = isLunchEligible(studentActivePeriod, d, dayPlan.slots);
           const checked = elig && Boolean(dayPlan.lunch);
           const cls = !elig ? "ineligible" : (checked ? "eligible-on" : "eligible-off");
+          const isAmPm = getPeriodSlotMode(studentActivePeriod) === "ampm";
           const msg = !elig
             ? (studentActivePeriod === "p2"
                 ? "중식 신청 불가 (3,4교시·5,6교시 모두 '학교 자습' 또는 '방과후수업' 선택 시 활성화)"
-                : "중식 신청 불가 (3,4교시·5,6교시 모두 '학교 자습' 선택 시 활성화)")
+                : isAmPm
+                  ? "중식 신청 불가 (1,2,3,4교시·5,6,7교시 모두 '학교 자습' 선택 시 활성화)"
+                  : "중식 신청 불가 (3,4교시·5,6교시 모두 '학교 자습' 선택 시 활성화)")
             : (checked
-                ? "🍱 중식 신청 완료 (3,4교시·5,6교시 교내 참여)"
+                ? (isAmPm ? "🍱 중식 신청 완료 (오전·오후 모두 교내 참여)" : "🍱 중식 신청 완료 (3,4교시·5,6교시 교내 참여)")
                 : "⚠️ 중식 신청 가능 — 급식을 신청하려면 체크해주세요");
 
           lunchHtml = `
@@ -4216,6 +4287,7 @@
             <div class="day-title">
               <span class="${dowBadgeClass}">${formatKoreanDate(d)}</span>
               ${dayTypeBadge}
+              ${g2P3DateTag}
             </div>
             <div style="display:flex; gap:6px; align-items:center;">
               ${missingInDay ? `<span class="badge-pill b-pending">미선택 있음</span>` : `<span class="badge-pill b-done">선택 완료</span>`}
@@ -4258,7 +4330,7 @@
 
       dates.forEach(d => {
         const dp = studentDraftPlans[d] || { slots: {}, lunch: false };
-        getSlotsForDate(d).forEach(s => {
+        getSlotsForDate(d, studentActivePeriod).forEach(s => {
           if (!dp.slots?.[s.key]) {
             missingCount++;
             if (!firstMissingDate) firstMissingDate = d;
@@ -4481,10 +4553,10 @@
       let head3 = `<tr>`;
 
       weeks.forEach(w => {
-        const wCols = w.items.reduce((acc, it) => acc + getSlotsForDate(it.date).length, 0);
+        const wCols = w.items.reduce((acc, it) => acc + getSlotsForDate(it.date, it.periodId).length, 0);
         head1 += `<th colspan="${wCols}" style="background:#dbeafe; color:#1e3a8a;">${escapeHtml(w.label)}</th>`;
         w.items.forEach(it => {
-          const slots = getSlotsForDate(it.date);
+          const slots = getSlotsForDate(it.date, it.periodId);
           const dow = getDayOfWeek(it.date);
           const dayLbl = dow === 6 ? `토요일 자율<br/>${formatShortMd(it.date)}`
             : dow === 0 ? `일요일 자율<br/>${formatShortMd(it.date)}`
@@ -4602,7 +4674,7 @@
       dates.forEach(d => {
         const dow = getDayOfWeek(d);
         const isWe = dow === 0 || dow === 6;
-        const slots = getSlotsForDate(d);
+        const slots = getSlotsForDate(d, editModalPeriod);
         const options = getOptionsForDate(editModalPeriod, d);
         if (!pMap[d]) pMap[d] = { slots: {}, lunch: false };
         const dp = pMap[d];
@@ -5059,7 +5131,7 @@
       // Daily x Slot statistics table
       const dailyRows = [];
       dateItems.forEach(it => {
-        const slots = getSlotsForDate(it.date);
+        const slots = getSlotsForDate(it.date, it.periodId);
         const isWe = isWeekendDate(it.date);
         let lunchYes = 0, lunchMiss = 0;
         if (!isWe) {
@@ -5937,7 +6009,7 @@
       weeks.forEach(w => {
         const wStartCol = col;
         w.items.forEach(it => {
-          const slots = getSlotsForDate(it.date);
+          const slots = getSlotsForDate(it.date, it.periodId);
           const dow = getDayOfWeek(it.date);
           const dStartCol = col;
           const dEndCol = col + slots.length - 1;
@@ -6261,7 +6333,7 @@
             if (elig && !dp.lunch) lunchMiss++;
           });
         }
-        getSlotsForDate(it.date).forEach((s, idx) => {
+        getSlotsForDate(it.date, it.periodId).forEach((s, idx) => {
           const cnt = { "학교 자습":0, "방과후수업":0, "독서실":0, "학원":0, "과외":0, "학습계획X":0, "__empty":0 };
           students.forEach(stu => {
             const v = stu.plans?.[it.periodId]?.[it.date]?.slots?.[s.key] || "";
@@ -6382,6 +6454,8 @@
         document.getElementById(`set${P}End`).value = p.endDate || "";
         document.getElementById(`set${P}Open`).value = String(p.isOpen !== false);
         document.getElementById(`set${P}ExcludeSun`).checked = Boolean(p.excludeSundays);
+        const slotModeEl = document.getElementById(`set${P}SlotMode`);
+        if (slotModeEl) slotModeEl.value = p.slotMode === "ampm" ? "ampm" : "four";
         settingsDraftExcluded[pid] = new Set(p.excludedDates || []);
         renderSettingsDateChips(pid);
       });
@@ -6456,6 +6530,8 @@
         cfg.periods[pid].startDate = s;
         cfg.periods[pid].endDate = e;
         cfg.periods[pid].isOpen = document.getElementById(`set${P}Open`).value === "true";
+        const slotModeEl = document.getElementById(`set${P}SlotMode`);
+        if (slotModeEl) cfg.periods[pid].slotMode = slotModeEl.value === "ampm" ? "ampm" : "four";
         cfg.periods[pid].excludeSundays = exSun;
         cfg.periods[pid].excludedDates = finalExcluded.sort();
       });
