@@ -4414,17 +4414,20 @@
       gradeIds.forEach(id => {
         const sel = document.getElementById(id);
         if (!sel) return;
-        const prev = sel.value;
+        const sameRole = sel.dataset.roleScope === (currentUser?.role || "");
+        const prev = sameRole ? sel.value : "";
+        sel.dataset.roleScope = currentUser?.role || "";
         if (isG1Head) {
           sel.innerHTML = `<option value="1">1학년 (전용)</option>`;
           sel.value = "1";
           sel.disabled = true;
         } else {
           sel.disabled = false;
-          sel.innerHTML = `<option value="all">전체 학년 (1·2학년)</option>` +
+          sel.innerHTML = `<option value="2">2학년</option>` +
             `<option value="1">1학년</option>` +
-            `<option value="2">2학년</option>`;
+            `<option value="all">전체 학년 (1·2학년)</option>`;
           if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+          else sel.value = "2";
         }
       });
 
@@ -4432,12 +4435,16 @@
       const newG = document.getElementById("newStuGrade");
       const upG = document.getElementById("rosterUploadGrade");
       if (newG) {
+        const sameRole = newG.dataset.roleScope === (currentUser?.role || "");
+        newG.dataset.roleScope = currentUser?.role || "";
         if (isG1Head) { newG.value = "1"; newG.disabled = true; }
-        else { newG.disabled = false; }
+        else { newG.disabled = false; if (!sameRole) newG.value = "2"; }
       }
       if (upG) {
+        const sameRole = upG.dataset.roleScope === (currentUser?.role || "");
+        upG.dataset.roleScope = currentUser?.role || "";
         if (isG1Head) { upG.value = "1"; upG.disabled = true; }
-        else { upG.disabled = false; }
+        else { upG.disabled = false; if (!sameRole) upG.value = "2"; }
       }
 
       // Class dropdowns
@@ -4445,10 +4452,13 @@
       classIds.forEach(id => {
         const sel = document.getElementById(id);
         if (!sel) return;
-        const prev = sel.value;
+        const sameRole = sel.dataset.roleScope === (currentUser?.role || "");
+        const prev = sameRole ? sel.value : "";
+        sel.dataset.roleScope = currentUser?.role || "";
         sel.innerHTML = `<option value="all">전체 반 (1~9반)</option>` +
           classes.map(c => `<option value="${c}">${c}반</option>`).join("");
         if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+        else sel.value = "all";
       });
     }
 
