@@ -1382,10 +1382,10 @@
         </div>
         <div class="filter-bar">
           <select id="teacherMatrixPeriod" class="form-select" onchange="renderTeacherMatrix()">
+            <option value="both">전체 기간 통합</option>
             <option value="p1">첫 번째 기간</option>
             <option value="p2">두 번째 기간</option>
             <option value="p3">세 번째 기간</option>
-            <option value="both">전체 기간 통합</option>
           </select>
           <select id="teacherMatrixType" class="form-select" onchange="renderTeacherMatrix()">
             <option value="plan">자습·방과후 양식 보기</option>
@@ -1443,10 +1443,10 @@
       <div class="filter-bar">
         <select id="adminStatsGrade" class="form-select" onchange="renderAdminStats()"></select>
         <select id="adminStatsPeriod" class="form-select" onchange="renderAdminStats()">
+          <option value="both">전체 기간 통합</option>
           <option value="p1">첫 번째 기간</option>
           <option value="p2">두 번째 기간</option>
           <option value="p3">세 번째 기간</option>
-          <option value="both">전체 기간 통합</option>
         </select>
         <select id="adminStatsClass" class="form-select" onchange="renderAdminStats()"></select>
       </div>
@@ -5115,15 +5115,15 @@
           <div class="kpi-val" style="color:var(--success);">${totalLunchApps}식</div>
           <div class="kpi-sub">평일 기준</div>
         </div>
-        <div class="kpi-card ${missStudentRows.length > 0 ? "warn" : ""}">
+        <div class="kpi-card ${missStudentRows.length > 0 ? "warn" : ""}" style="cursor:pointer;" onclick="jumpAdminStudentsFilter('lunchMiss')" title="클릭하면 해당 학생 명단으로 이동합니다">
           <div class="kpi-label">중식 가능 미신청 주의</div>
           <div class="kpi-val">${missStudentRows.length}명</div>
-          <div class="kpi-sub">총 ${totalMissDays}건 (엑셀 노란 음영)</div>
+          <div class="kpi-sub">총 ${totalMissDays}건 (엑셀 노란 음영) · <strong>명단 보기 →</strong></div>
         </div>
-        <div class="kpi-card ${counselStudents > 0 ? "danger" : ""}">
+        <div class="kpi-card ${counselStudents > 0 ? "danger" : ""}" style="cursor:pointer;" onclick="jumpAdminStudentsFilter('counsel')" title="클릭하면 해당 학생 명단으로 이동합니다">
           <div class="kpi-label">상담요망 학생 (학습계획X)</div>
           <div class="kpi-val">${counselStudents}명</div>
-          <div class="kpi-sub">학습계획 없음 선택 학생</div>
+          <div class="kpi-sub">학습계획 없음 선택 학생 · <strong>명단 보기 →</strong></div>
         </div>
       `;
 
@@ -5229,6 +5229,19 @@
         `;
         }).join("");
       }
+    }
+
+    function jumpAdminStudentsFilter(statusVal) {
+      const gVal = document.getElementById("adminStatsGrade").value;
+      const cVal = document.getElementById("adminStatsClass").value;
+      const pVal = document.getElementById("adminStatsPeriod").value;
+      document.getElementById("adminStudentGradeFilter").value = gVal;
+      document.getElementById("adminStudentClassFilter").value = cVal;
+      document.getElementById("adminStudentPeriodFilter").value = pVal;
+      document.getElementById("adminStudentStatusFilter").value = statusVal;
+      document.getElementById("adminStudentSearch").value = "";
+      switchAdminTab("students");
+      renderAdminStudents();
     }
 
     function renderAdminStudents() {
