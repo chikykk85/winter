@@ -1796,13 +1796,6 @@
                 <option value="false">입력 마감 (조회만 가능)</option>
               </select>
             </div>
-            <div class="form-group">
-              <label class="form-label">평일 교시 입력 모드 (엑셀 출력 연동)</label>
-              <select id="setP1SlotMode" class="form-select">
-                <option value="four">기본 모드 (1,2 / 3,4 / 5,6 / 7교시 · 4칸)</option>
-                <option value="ampm">오전·오후 묶음 모드 (1,2,3,4교시 / 5,6,7교시 · 2칸)</option>
-              </select>
-            </div>
             <div class="form-group" style="margin-bottom:8px;">
               <label style="display:inline-flex; align-items:center; gap:7px; font-size:0.84rem; font-weight:700; cursor:pointer;">
                 <input type="checkbox" id="setP1ExcludeSun" onchange="renderSettingsDateChips('p1')" />
@@ -1883,13 +1876,6 @@
               <select id="setP3Open" class="form-select">
                 <option value="true">입력 가능 (오픈)</option>
                 <option value="false">입력 마감 (조회만 가능)</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="form-label">평일 교시 입력 모드 (엑셀 출력 연동)</label>
-              <select id="setP3SlotMode" class="form-select">
-                <option value="four">기본 모드 (1,2 / 3,4 / 5,6 / 7교시 · 4칸)</option>
-                <option value="ampm">오전·오후 묶음 모드 (1,2,3,4교시 / 5,6,7교시 · 2칸)</option>
               </select>
             </div>
             <div class="form-group" style="margin-bottom:8px;">
@@ -2216,10 +2202,6 @@
       { key: "p56", label: "5,6교시", time: "13:20~15:10", excelLabel: "5,6교시\n(13:20~15:10)" },
       { key: "p7",  label: "7교시",   time: "15:20~17:30", excelLabel: "7교시\n(15:20~17:30)" }
     ];
-    const WEEKDAY_AMPM_SLOTS = [
-      { key: "p1234", label: "1,2,3,4교시 (오전)", time: "08:30~12:20", excelLabel: "1,2,3,4교시\n(8:30~12:20)" },
-      { key: "p567",  label: "5,6,7교시 (오후)",   time: "13:20~17:30", excelLabel: "5,6,7교시\n(13:20~17:30)" }
-    ];
     const WEEKEND_SLOTS = [
       { key: "am", label: "오전", time: "08:30~12:30", excelLabel: "오전\n(8:30~12:30)" },
       { key: "pm", label: "오후", time: "12:30~17:30", excelLabel: "오후\n(12:30~17:30)" }
@@ -2459,17 +2441,8 @@
       return weeks;
     }
 
-    function getPeriodSlotMode(periodId) {
-      if (periodId !== "p1" && periodId !== "p3") return "four";
-      return appConfig?.periods?.[periodId]?.slotMode === "ampm" ? "ampm" : "four";
-    }
-
-    function getWeekdaySlotsForPeriod(periodId) {
-      return getPeriodSlotMode(periodId) === "ampm" ? WEEKDAY_AMPM_SLOTS : WEEKDAY_SLOTS;
-    }
-
-    function getSlotsForDate(ymd, periodId = null) {
-      return isWeekendDate(ymd) ? WEEKEND_SLOTS : getWeekdaySlotsForPeriod(periodId);
+    function getSlotsForDate(ymd) {
+      return isWeekendDate(ymd) ? WEEKEND_SLOTS : WEEKDAY_SLOTS;
     }
 
     function getOptionsForDate(periodId, ymd, slotKey = null) {
@@ -2479,11 +2452,6 @@
 
     function isLunchEligible(periodId, ymd, slotsObj) {
       if (isWeekendDate(ymd)) return false;
-      if (getPeriodSlotMode(periodId) === "ampm") {
-        const vAm = slotsObj?.p1234 || "";
-        const vPm = slotsObj?.p567 || "";
-        return vAm === "학교 자습" && vPm === "학교 자습";
-      }
       const v34 = slotsObj?.p34 || "";
       const v56 = slotsObj?.p56 || "";
       if (periodId === "p1" || periodId === "p3") {
@@ -4088,8 +4056,7 @@
 
     function buildBatchHelperInputs(periodId) {
       const weOpts = OPTIONS_NO_AFTER;
-      const wdSlots = getWeekdaySlotsForPeriod(periodId);
-      document.getElementById("batchWeekdayInputs").innerHTML = wdSlots.map(s => {
+      document.getElementById("batchWeekdayInputs").innerHTML = WEEKDAY_SLOTS.map(s => {
         const slotOpts = (periodId === "p2" && s.key !== "p7") ? OPTIONS_WITH_AFTER : OPTIONS_NO_AFTER;
         return `
         <div class="form-group" style="margin-bottom:0;">
@@ -4116,7 +4083,7 @@
     function applyBatchFill(kind) {
       const stu = studentsMap[currentUser.key];
       const dates = getPeriodDates(studentActivePeriod);
-      const slots = kind === "weekday" ? getWeekdaySlotsForPeriod(studentActivePeriod) : WEEKEND_SLOTS;
+      const slots = kind === "weekday" ? WEEKDAY_SLOTS : WEEKEND_SLOTS;
       const autoLunch = kind === "weekday" && document.getElementById("batchWeekdayLunch").checked;
       let changed = 0;
 
@@ -4287,15 +4254,12 @@
           const elig = isLunchEligible(studentActivePeriod, d, dayPlan.slots);
           const checked = elig && Boolean(dayPlan.lunch);
           const cls = !elig ? "ineligible" : (checked ? "eligible-on" : "eligible-off");
-          const isAmPm = getPeriodSlotMode(studentActivePeriod) === "ampm";
           const msg = !elig
             ? (studentActivePeriod === "p2"
                 ? "중식 신청 불가 (3,4교시·5,6교시 모두 '학교 자습' 또는 '방과후수업' 선택 시 활성화)"
-                : isAmPm
-                  ? "중식 신청 불가 (1,2,3,4교시·5,6,7교시 모두 '학교 자습' 선택 시 활성화)"
-                  : "중식 신청 불가 (3,4교시·5,6교시 모두 '학교 자습' 선택 시 활성화)")
+                : "중식 신청 불가 (3,4교시·5,6교시 모두 '학교 자습' 선택 시 활성화)")
             : (checked
-                ? (isAmPm ? "🍱 중식 신청 완료 (오전·오후 모두 교내 참여)" : "🍱 중식 신청 완료 (3,4교시·5,6교시 교내 참여)")
+                ? "🍱 중식 신청 완료 (3,4교시·5,6교시 교내 참여)"
                 : "⚠️ 중식 신청 가능 — 급식을 신청하려면 체크해주세요");
 
           lunchHtml = `
@@ -6527,8 +6491,6 @@
         document.getElementById(`set${P}End`).value = p.endDate || "";
         document.getElementById(`set${P}Open`).value = String(p.isOpen !== false);
         document.getElementById(`set${P}ExcludeSun`).checked = Boolean(p.excludeSundays);
-        const slotModeEl = document.getElementById(`set${P}SlotMode`);
-        if (slotModeEl) slotModeEl.value = p.slotMode === "ampm" ? "ampm" : "four";
         settingsDraftExcluded[pid] = new Set(p.excludedDates || []);
         renderSettingsDateChips(pid);
       });
@@ -6603,8 +6565,7 @@
         cfg.periods[pid].startDate = s;
         cfg.periods[pid].endDate = e;
         cfg.periods[pid].isOpen = document.getElementById(`set${P}Open`).value === "true";
-        const slotModeEl = document.getElementById(`set${P}SlotMode`);
-        if (slotModeEl) cfg.periods[pid].slotMode = slotModeEl.value === "ampm" ? "ampm" : "four";
+        delete cfg.periods[pid].slotMode;
         cfg.periods[pid].excludeSundays = exSun;
         cfg.periods[pid].excludedDates = finalExcluded.sort();
       });
