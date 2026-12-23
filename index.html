@@ -2168,9 +2168,34 @@
   <script src="https://www.gstatic.com/firebasejs/11.1.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.1.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore-compat.js"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script>
+    function loadExternalScript(url) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = url;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error("스크립트 로드 실패: " + url));
+        document.head.appendChild(s);
+      });
+    }
+
+    async function ensureXlsxLoaded() {
+      if (typeof XLSX !== "undefined") return;
+      const fallbacks = [
+        "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",
+        "https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js",
+        "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
+      ];
+      for (const url of fallbacks) {
+        try {
+          await loadExternalScript(url);
+          if (typeof XLSX !== "undefined") return;
+        } catch (e) {}
+      }
+      throw new Error("엑셀 라이브러리(XLSX)를 불러오지 못했습니다. 네트워크 연결 또는 학교 방화벽을 확인한 뒤 새로고침(Ctrl+F5)해 주세요.");
+    }
     // =========================================================================
     // 1. Firebase 설정 (실제 운영 시 본인의 Firebase 프로젝트 값으로 교체하세요)
     //    설정 전에는 자동으로 브라우저 로컬 체험 모드(localStorage)로 동작합니다.
@@ -5478,8 +5503,9 @@
       }
 
       const reader = new FileReader();
-      reader.onload = e => {
+      reader.onload = async e => {
         try {
+          await ensureXlsxLoaded();
           const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
           const entries = [];
           const warnings = [];
@@ -6923,6 +6949,7 @@
       const reader = new FileReader();
       reader.onload = async e => {
         try {
+          await ensureXlsxLoaded();
           const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
           const toSaveMap = new Map();
           let skippedGrade = 0;
