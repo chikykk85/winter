@@ -1730,6 +1730,45 @@
           <button type="button" class="btn btn-outline" onclick="exportExcelAllClassesSeparateSheets()">📥 반별 개별 시트 통합본 다운로드 (.xlsx)</button>
         </div>
       </div>
+
+      <!-- Google Sheets Auto Sync Card -->
+      <div class="card" style="border:1.5px solid #bbf7d0; background:#f7fef9;">
+        <div class="card-header">
+          <div>
+            <div class="card-title">📊 구글 스프레드시트 자동 입력 (자습·방과후 / 중식)</div>
+            <div class="card-desc">학생들이 입력한 데이터를 구글 시트의 <code>1학년 자습 신청</code>, <code>1학년 중식 신청</code>, <code>2학년 자습 신청</code>, <code>2학년 중식 신청</code> 탭에 자동으로 채워 넣습니다. (자습=<code>1</code>, 방과후=<code>방과후</code>, 중식=<code>1</code> 및 노란 음영 포함)</div>
+          </div>
+        </div>
+        <div class="form-row" style="max-width:960px; margin-bottom:12px;">
+          <div class="form-group" style="flex:2;">
+            <label class="form-label" for="gsheetSyncUrlInput">Apps Script 웹 앱 URL (최초 1회 입력 후 자동 저장)</label>
+            <input id="gsheetSyncUrlInput" class="form-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+          <div class="form-group" style="flex:1;">
+            <label class="form-label" for="gsheetSyncSecretInput">동기화 비밀키</label>
+            <input id="gsheetSyncSecretInput" class="form-input" type="password" placeholder="Apps Script에 설정한 비밀키" />
+          </div>
+        </div>
+        <div class="form-row" style="max-width:720px; margin-bottom:14px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="gsheetSyncGrade">전송 대상 학년</label>
+            <select id="gsheetSyncGrade" class="form-select"></select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="gsheetSyncPeriod">전송 기간</label>
+            <select id="gsheetSyncPeriod" class="form-select">
+              <option value="both">전체 기간 통합 (1+2+3기간)</option>
+              <option value="p1">첫 번째 기간만</option>
+              <option value="p2">두 번째 기간만</option>
+              <option value="p3">세 번째 기간만</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="btnSyncGoogleSheet" onclick="syncToGoogleSheet()">🚀 구글 시트로 자동 입력하기</button>
+          <span id="gsheetSyncStatus" class="text-muted" style="font-size:0.84rem;"></span>
+        </div>
+      </div>
     </section>
 
     <!-- Admin Tab 6: Settings -->
@@ -2214,6 +2253,7 @@
     // =========================================================================
     const ALLOWED_GRADES = [1, 2];
     const SKIP_NAME_CHECK_IDS = new Set(["10501"]); // 영문명 학생(1학년 5반 1번): 학번·비밀번호만으로 로그인 허용
+    const UNCONDITIONAL_LUNCH_IDS = new Set(["20718", "20808", "20904", "20906"]); // 평일 조건 없이 중식 신청 허용 대상
     const AUTH_EMAIL_DOMAIN = "yubong.winter";
     const MIN_PASSWORD_LENGTH = 6;
     const CONFIG_CACHE_TTL_MS = 60000; // 60초 설정 캐시 (500명 동시접속 시 Firestore 읽기 절감)
@@ -2475,8 +2515,13 @@
       return OPTIONS_NO_AFTER;
     }
 
-    function isLunchEligible(periodId, ymd, slotsObj) {
+    function isUnconditionalLunchStudent(studentKey) {
+      return Boolean(studentKey && UNCONDITIONAL_LUNCH_IDS.has(String(studentKey)));
+    }
+
+    function isLunchEligible(periodId, ymd, slotsObj, studentKey = null) {
       if (isWeekendDate(ymd)) return false;
+      if (isUnconditionalLunchStudent(studentKey)) return true;
       const v34 = slotsObj?.p34 || "";
       const v56 = slotsObj?.p56 || "";
       if (periodId === "p1" || periodId === "p3") {
@@ -3913,9 +3958,9 @@
           if (val === "학습계획X") noPlanCount++;
         });
         if (!isWeekendDate(d)) {
-          const eligible = isLunchEligible(periodId, d, dayPlan.slots);
+          const eligible = isLunchEligible(periodId, d, dayPlan.slots, student.key);
           if (eligible && dayPlan.lunch) lunchCount++;
-          if (eligible && !dayPlan.lunch) {
+          if (isLunchMissed(periodId, d, dayPlan)) {
             lunchMissCount++;
             lunchMissDates.push(d);
           }
@@ -4042,7 +4087,7 @@
           });
         }
         // Sanitize lunch eligibility
-        if (!isLunchEligible(periodId, d, studentDraftPlans[d].slots)) {
+        if (!isLunchEligible(periodId, d, studentDraftPlans[d].slots, stu.key)) {
           studentDraftPlans[d].lunch = false;
         }
       });
@@ -4125,7 +4170,7 @@
           changed++;
         });
         if (kind === "weekday") {
-          const elig = isLunchEligible(studentActivePeriod, d, dayObj.slots);
+          const elig = isLunchEligible(studentActivePeriod, d, dayObj.slots, stu.key);
           if (!elig) dayObj.lunch = false;
           else if (autoLunch) dayObj.lunch = true;
         }
@@ -4158,7 +4203,7 @@
         if (!isLocked && src.slots?.[s.key]) dst.slots[s.key] = src.slots[s.key];
       });
       if (!targetIsWe) {
-        dst.lunch = isLunchEligible(studentActivePeriod, targetDate, dst.slots) ? Boolean(src.lunch) : false;
+        dst.lunch = isLunchEligible(studentActivePeriod, targetDate, dst.slots, stu.key) ? Boolean(src.lunch) : false;
       }
       renderStudentDaysList();
       showToast(`${formatShortMd(srcDate)} 계획을 복사했습니다.`, "success");
@@ -4173,7 +4218,7 @@
           total++;
           if (dp.slots?.[s.key]) filled++;
         });
-        if (!isWeekendDate(d) && isLunchEligible(studentActivePeriod, d, dp.slots) && dp.lunch) lunchCnt++;
+        if (!isWeekendDate(d) && isLunchEligible(studentActivePeriod, d, dp.slots, currentUser?.key) && dp.lunch) lunchCnt++;
       });
       const el = document.getElementById("editorProgressText");
       el.innerHTML = `선택 <strong>${filled} / ${total}칸</strong> · 중식 <strong>${lunchCnt}일</strong>`;
@@ -4276,7 +4321,8 @@
 
         let lunchHtml = "";
         if (!isWe) {
-          const elig = isLunchEligible(studentActivePeriod, d, dayPlan.slots);
+          const isUncond = isUnconditionalLunchStudent(stu.key);
+          const elig = isLunchEligible(studentActivePeriod, d, dayPlan.slots, stu.key);
           const checked = elig && Boolean(dayPlan.lunch);
           const cls = !elig ? "ineligible" : (checked ? "eligible-on" : "eligible-off");
           const msg = !elig
@@ -4284,8 +4330,8 @@
                 ? "중식 신청 불가 (3,4교시·5,6교시 모두 '학교 자습' 또는 '방과후수업' 선택 시 활성화)"
                 : "중식 신청 불가 (3,4교시·5,6교시 모두 '학교 자습' 선택 시 활성화)")
             : (checked
-                ? "🍱 중식 신청 완료 (3,4교시·5,6교시 교내 참여)"
-                : "⚠️ 중식 신청 가능 — 급식을 신청하려면 체크해주세요");
+                ? (isUncond ? "🍱 중식 신청 완료 (조건 예외 대상)" : "🍱 중식 신청 완료 (3,4교시·5,6교시 교내 참여)")
+                : (isUncond ? "🍱 중식 신청 가능 (조건 예외 대상) — 급식을 신청하려면 체크해주세요" : "⚠️ 중식 신청 가능 — 급식을 신청하려면 체크해주세요"));
 
           lunchHtml = `
             <div class="lunch-bar ${cls}">
@@ -4329,7 +4375,7 @@
     function selectStudentSlot(date, slotKey, value) {
       const dp = studentDraftPlans[date] || (studentDraftPlans[date] = { slots: {}, lunch: false });
       dp.slots[slotKey] = value;
-      if (!isWeekendDate(date) && !isLunchEligible(studentActivePeriod, date, dp.slots)) {
+      if (!isWeekendDate(date) && !isLunchEligible(studentActivePeriod, date, dp.slots, currentUser?.key)) {
         dp.lunch = false;
       }
       renderStudentDaysList();
@@ -4337,7 +4383,7 @@
 
     function toggleStudentLunch(date, checked) {
       const dp = studentDraftPlans[date] || (studentDraftPlans[date] = { slots: {}, lunch: false });
-      dp.lunch = isLunchEligible(studentActivePeriod, date, dp.slots) ? Boolean(checked) : false;
+      dp.lunch = isLunchEligible(studentActivePeriod, date, dp.slots, currentUser?.key) ? Boolean(checked) : false;
       renderStudentDaysList();
     }
 
@@ -4368,7 +4414,7 @@
       // Sanitize lunch flags once more before saving
       dates.forEach(d => {
         const dp = studentDraftPlans[d];
-        if (!isLunchEligible(studentActivePeriod, d, dp.slots)) dp.lunch = false;
+        if (!isLunchEligible(studentActivePeriod, d, dp.slots, currentUser?.key)) dp.lunch = false;
       });
 
       const btn1 = document.getElementById("btnSaveStudentPlan");
@@ -4407,7 +4453,8 @@
         ["adminStatsPeriod", true],
         ["adminStudentPeriodFilter", true],
         ["adminMatrixPeriod", true],
-        ["adminExportPeriod", true]
+        ["adminExportPeriod", true],
+        ["gsheetSyncPeriod", true]
       ];
       updates.forEach(([id, hasBoth]) => {
         const sel = document.getElementById(id);
@@ -4470,6 +4517,24 @@
         upG.dataset.roleScope = currentUser?.role || "";
         if (isG1Head) { upG.value = "1"; upG.disabled = true; }
         else { upG.disabled = false; if (!sameRole) upG.value = "2"; }
+      }
+      const gsGrade = document.getElementById("gsheetSyncGrade");
+      if (gsGrade) {
+        const sameRole = gsGrade.dataset.roleScope === (currentUser?.role || "");
+        const prev = sameRole ? gsGrade.value : "";
+        gsGrade.dataset.roleScope = currentUser?.role || "";
+        if (isG1Head) {
+          gsGrade.innerHTML = `<option value="1">1학년만 (자습 + 중식 2개 시트)</option>`;
+          gsGrade.value = "1";
+          gsGrade.disabled = true;
+        } else {
+          gsGrade.disabled = false;
+          gsGrade.innerHTML = `<option value="all">1·2학년 전체 (4개 시트)</option>` +
+            `<option value="2">2학년만 (자습 + 중식 2개 시트)</option>` +
+            `<option value="1">1학년만 (자습 + 중식 2개 시트)</option>`;
+          if (prev && [...gsGrade.options].some(o => o.value === prev)) gsGrade.value = prev;
+          else gsGrade.value = "all";
+        }
       }
 
       // Class dropdowns
@@ -4536,12 +4601,12 @@
           const missTags = [];
           const cells = flatItems.map((it, i) => {
             const dp = stu.plans?.[it.periodId]?.[it.date] || { slots: {}, lunch: false };
-            const elig = isLunchEligible(it.periodId, it.date, dp.slots);
+            const elig = isLunchEligible(it.periodId, it.date, dp.slots, stu.key);
             if (elig && dp.lunch) {
               dayLunchSum[i]++;
               return `<td class="cell-lunch-yes">1</td>`;
             }
-            if (elig && !dp.lunch) {
+            if (isLunchMissed(it.periodId, it.date, dp)) {
               dayMissSum[i]++;
               missTags.push(`${it.weekNum}${it.dow}`);
               return `<td class="cell-lunch-miss" title="3,4·5,6교시 교내 참여, 중식 미신청"></td>`;
@@ -4730,7 +4795,7 @@
 
         let lunchHtml = "";
         if (!isWe) {
-          const elig = isLunchEligible(editModalPeriod, d, dp.slots);
+          const elig = isLunchEligible(editModalPeriod, d, dp.slots, editModalDraft.key);
           const checked = elig && Boolean(dp.lunch);
           const cls = !elig ? "ineligible" : (checked ? "eligible-on" : "eligible-off");
           lunchHtml = `
@@ -4764,7 +4829,7 @@
       if (value) pMap[date].slots[slotKey] = value;
       else delete pMap[date].slots[slotKey];
 
-      if (!isWeekendDate(date) && !isLunchEligible(editModalPeriod, date, pMap[date].slots)) {
+      if (!isWeekendDate(date) && !isLunchEligible(editModalPeriod, date, pMap[date].slots, editModalDraft.key)) {
         pMap[date].lunch = false;
       }
       renderEditModalBody();
@@ -4772,7 +4837,7 @@
 
     function editModalToggleLunch(date, checked) {
       const dp = editModalDraft.plans[editModalPeriod][date];
-      dp.lunch = isLunchEligible(editModalPeriod, date, dp.slots) ? Boolean(checked) : false;
+      dp.lunch = isLunchEligible(editModalPeriod, date, dp.slots, editModalDraft.key) ? Boolean(checked) : false;
       renderEditModalBody();
     }
 
@@ -4782,7 +4847,7 @@
         ["p1", "p2", "p3"].forEach(pid => {
           getPeriodDates(pid).forEach(d => {
             const dp = editModalDraft.plans[pid]?.[d];
-            if (dp && !isLunchEligible(pid, d, dp.slots)) dp.lunch = false;
+            if (dp && !isLunchEligible(pid, d, dp.slots, editModalDraft.key)) dp.lunch = false;
           });
         });
         const nowIso = new Date().toISOString();
@@ -5027,6 +5092,14 @@
       if (!isG1Head) loadSettingsForm();
       renderAdminTeachersTable();
       renderRosterTable();
+      const urlEl = document.getElementById("gsheetSyncUrlInput");
+      if (urlEl && !urlEl.value) {
+        urlEl.value = appConfig.gsheetSyncUrl || localStorage.getItem("winter_gsheet_sync_url") || "";
+      }
+      const secEl = document.getElementById("gsheetSyncSecretInput");
+      if (secEl && !secEl.value) {
+        secEl.value = localStorage.getItem("winter_gsheet_sync_secret") || "";
+      }
     }
 
     function switchAdminTab(tabName) {
@@ -5077,9 +5150,9 @@
         dateItems.forEach(it => {
           if (isWeekendDate(it.date)) return;
           const dp = s.plans?.[it.periodId]?.[it.date] || { slots: {}, lunch: false };
-          const elig = isLunchEligible(it.periodId, it.date, dp.slots);
+          const elig = isLunchEligible(it.periodId, it.date, dp.slots, s.key);
           if (elig && dp.lunch) totalLunchApps++;
-          if (elig && !dp.lunch) { totalMissDays++; missDates.push(it.date); }
+          if (isLunchMissed(it.periodId, it.date, dp)) { totalMissDays++; missDates.push(it.date); }
         });
         if (missDates.length > 0) {
           missStudentRows.push({ student: s, missDates });
@@ -5170,9 +5243,9 @@
         if (!isWe) {
           targetList.forEach(s => {
             const dp = s.plans?.[it.periodId]?.[it.date] || { slots: {}, lunch: false };
-            const elig = isLunchEligible(it.periodId, it.date, dp.slots);
+            const elig = isLunchEligible(it.periodId, it.date, dp.slots, s.key);
             if (elig && dp.lunch) lunchYes++;
-            if (elig && !dp.lunch) lunchMiss++;
+            if (isLunchMissed(it.periodId, it.date, dp)) lunchMiss++;
           });
         }
 
@@ -5909,7 +5982,7 @@
             });
             if (dayChanged) {
               stuChanged = true;
-              if (!isLunchEligible("p2", d, dayPlan.slots)) {
+              if (!isLunchEligible("p2", d, dayPlan.slots, stu.key)) {
                 dayPlan.lunch = false;
               }
             }
@@ -5971,7 +6044,7 @@
           Object.keys(sls || {}).forEach(sk => {
             if (copy.plans?.p2?.[d]?.slots?.[sk] === "방과후수업") delete copy.plans.p2[d].slots[sk];
           });
-          if (copy.plans?.p2?.[d] && !isLunchEligible("p2", d, copy.plans.p2[d].slots)) {
+          if (copy.plans?.p2?.[d] && !isLunchEligible("p2", d, copy.plans.p2[d].slots, copy.key)) {
             copy.plans.p2[d].lunch = false;
           }
         });
@@ -6306,7 +6379,7 @@
         const missTags = [];
         colMeta.forEach((cm, ci) => {
           const dp = stu.plans?.[cm.periodId]?.[cm.date] || { slots: {}, lunch: false };
-          const elig = isLunchEligible(cm.periodId, cm.date, dp.slots);
+          const elig = isLunchEligible(cm.periodId, cm.date, dp.slots, stu.key);
           const cell = ws.getCell(r, cm.col);
           cell.font = { name: "맑은 고딕", size: 9 };
           cell.alignment = { horizontal: "center", vertical: "middle" };
@@ -6315,7 +6388,7 @@
           if (elig && dp.lunch) {
             cell.value = 1;
             cell.font = { name: "맑은 고딕", size: 9, bold: true, color: { argb: "FF065F46" } };
-          } else if (elig && !dp.lunch) {
+          } else if (isLunchMissed(cm.periodId, cm.date, dp)) {
             // ★ 평일 3,4교시·5,6교시 모두 학교 자습 또는 방과후수업 참여 중 중식 미신청 -> 노란색 음영!
             cell.value = "";
             cell.fill = YELLOW_FILL;
@@ -6401,9 +6474,9 @@
         if (!isWe) {
           students.forEach(s => {
             const dp = s.plans?.[it.periodId]?.[it.date] || { slots: {}, lunch: false };
-            const elig = isLunchEligible(it.periodId, it.date, dp.slots);
+            const elig = isLunchEligible(it.periodId, it.date, dp.slots, s.key);
             if (elig && dp.lunch) lunchYes++;
-            if (elig && !dp.lunch) lunchMiss++;
+            if (isLunchMissed(it.periodId, it.date, dp)) lunchMiss++;
           });
         }
         getSlotsForDate(it.date, it.periodId).forEach((s, idx) => {
@@ -6505,6 +6578,133 @@
       const buf = await wb.xlsx.writeBuffer();
       triggerBlobDownload(buf, filename);
       showToast(`${filename} 다운로드가 완료되었습니다!`, "success");
+    }
+
+    function buildGoogleSheetStudentPayload(grades, periodMode) {
+      const dateItems = getCombinedDateItems(periodMode);
+      const weekdayItems = dateItems.filter(it => !isWeekendDate(it.date));
+      const weeksForLunch = groupItemsIntoWeeks(weekdayItems);
+      const weekNumByDate = {};
+      weeksForLunch.forEach(w => {
+        w.items.forEach(it => { weekNumByDate[it.date] = w.weekNum; });
+      });
+
+      const allowedMonthDays = dateItems.map(it => String(it.date).slice(5)); // "MM-DD"
+      const allList = sortStudents(Object.values(studentsMap));
+      const studentsByGrade = {};
+
+      grades.forEach(g => {
+        const gMap = {};
+        allList.filter(s => Number(s.grade) === g).forEach(stu => {
+          const plan = {};
+          const lunch = {};
+          const missTags = [];
+          let hasPlanData = false;
+
+          dateItems.forEach(it => {
+            const md = String(it.date).slice(5);
+            const dp = stu.plans?.[it.periodId]?.[it.date] || { slots: {}, lunch: false };
+            const slots = getSlotsForDate(it.date);
+            const dayOut = {};
+            slots.forEach(s => {
+              const val = dp.slots?.[s.key] || "";
+              if (val) hasPlanData = true;
+              if (val === "학교 자습") dayOut[s.key] = 1;
+              else if (val === "방과후수업") dayOut[s.key] = "방과후";
+              else dayOut[s.key] = "";
+            });
+            plan[md] = dayOut;
+
+            if (!isWeekendDate(it.date)) {
+              const elig = isLunchEligible(it.periodId, it.date, dp.slots, stu.key);
+              if (elig && dp.lunch) {
+                lunch[md] = 1;
+              } else if (isLunchMissed(it.periodId, it.date, dp)) {
+                lunch[md] = "";
+                const dow = DOW_NAMES[getDayOfWeek(it.date)];
+                missTags.push(`${weekNumByDate[it.date] || ""}${dow}`);
+              } else {
+                lunch[md] = "";
+              }
+            }
+          });
+
+          gMap[`${stu.classNo}_${stu.number}`] = {
+            name: stu.name,
+            hasPlanData,
+            plan,
+            lunch,
+            lunchMissText: missTags.join(", ")
+          };
+        });
+        studentsByGrade[String(g)] = gMap;
+      });
+
+      return { grades, allowedMonthDays, studentsByGrade };
+    }
+
+    async function syncToGoogleSheet() {
+      const url = document.getElementById("gsheetSyncUrlInput").value.trim();
+      const secret = document.getElementById("gsheetSyncSecretInput").value.trim();
+      const gradeChoice = document.getElementById("gsheetSyncGrade").value;
+      const periodMode = document.getElementById("gsheetSyncPeriod").value;
+      const statusEl = document.getElementById("gsheetSyncStatus");
+      const btn = document.getElementById("btnSyncGoogleSheet");
+
+      if (!url || !url.startsWith("https://script.google.com/")) {
+        return showToast("올바른 Google Apps Script 웹 앱 URL(https://script.google.com/...)을 입력해주세요.", "error");
+      }
+      if (!secret) {
+        return showToast("Apps Script에 설정한 동기화 비밀키를 입력해주세요.", "error");
+      }
+
+      const targetGrades = currentUser?.role === "grade1_head"
+        ? [1]
+        : (gradeChoice === "all" ? [1, 2] : [Number(gradeChoice)]);
+
+      const payload = buildGoogleSheetStudentPayload(targetGrades, periodMode);
+      if (!payload.allowedMonthDays.length) return showToast("전송할 기간의 날짜가 설정되어 있지 않습니다.", "warn");
+
+      try { localStorage.setItem("winter_gsheet_sync_url", url); } catch (e) {}
+      try { localStorage.setItem("winter_gsheet_sync_secret", secret); } catch (e) {}
+      if (currentUser?.role === "admin" && appConfig.gsheetSyncUrl !== url) {
+        const cfg = deepClone(appConfig);
+        cfg.gsheetSyncUrl = url;
+        await DB.saveConfig(cfg).catch(() => {});
+      }
+
+      btn.disabled = true;
+      btn.textContent = "구글 시트 전송 중...";
+      statusEl.textContent = "기존 서식과 수식을 유지하면서 학생 데이터만 업데이트하고 있습니다...";
+      try {
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            secret,
+            updatedAt: new Date().toLocaleString("ko-KR"),
+            grades: payload.grades,
+            allowedMonthDays: payload.allowedMonthDays,
+            studentsByGrade: payload.studentsByGrade
+          })
+        });
+        const text = await resp.text();
+        let data = null;
+        try { data = JSON.parse(text); } catch (e) {}
+        if (!resp.ok || !data || !data.ok) {
+          throw new Error(data?.error || `응답 오류 (HTTP ${resp.status})`);
+        }
+        const msg = `✅ 구글 시트 서식 유지 자동 입력 완료! (${data.summary || ""})`;
+        statusEl.textContent = msg;
+        showToast(msg, "success");
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = "오류: " + err.message;
+        showToast("구글 시트 전송 실패: " + err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🚀 구글 시트로 자동 입력하기";
+      }
     }
 
     // =========================================================================
